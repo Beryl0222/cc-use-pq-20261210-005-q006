@@ -1,5 +1,3 @@
-import { digest } from "../exchange/csv.js";
-import type { Source } from "../exchange/delivery.js";
 import { loadExchange, publish, readJSON } from "../exchange/files.js";
 import { checksum, fields, id, integer, obj, order } from "../rights/check.js";
 import { reconcile } from "../exchange/handover.js";
@@ -8,6 +6,11 @@ import { replay } from "../rights/register.js";
 import { allocate, type Decision } from "../screening/allocate.js";
 import { deskSummary } from "../screening/summary.js";
 import { readProgramme } from "../screening/requests.js";
+import type { Source } from "../exchange/delivery.js";
+import { canonical, fingerprint } from "./canonical.js";
+import { publicScreenings } from "./credential.js";
+
+export { canonical, fingerprint };
 
 export interface DeskInputs {
   policy: string;
@@ -17,20 +20,6 @@ export interface DeskInputs {
 }
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-
-export function canonical(value: unknown): string {
-  if (value === undefined || typeof value === "function" || typeof value === "symbol") {
-    throw new Error("unsupported value in report");
-  }
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return "[" + value.map(item => canonical(item)).join(",") + "]";
-  const fields = Object.entries(value).sort(([a], [b]) => order(a, b));
-  return "{" + fields.map(([key, item]) => JSON.stringify(key) + ":" + canonical(item)).join(",") + "}";
-}
-
-export function fingerprint(value: unknown) {
-  return digest(canonical(value));
-}
 
 function sourcesByName(sources: Source[]) {
   return sources.map(({ label, length, sha }) => ({ label, length, sha }))
@@ -65,7 +54,9 @@ export async function compute(input: DeskInputs, cutoff: number) {
     handovers: files.sources.slice().sort((a, b) => order(a.label, b.label))
       .map(source => reconcile(source, files.handovers.get(source.label), cutoff)),
     filings: registry.decisions,
+    disclosures: registry.disclosures,
     screenings: screening.decisions,
+    credentials: publicScreenings(registry, screening.decisions, programme.requests),
     usage: screening.usage,
     summary: deskSummary(screening.decisions),
   };
@@ -88,10 +79,23 @@ export async function issue(inputs: DeskInputs, cutoff: number, path: string) {
   return envelope;
 }
 
+const REPORT_FIELDS = ["schema", "festival", "cutoff", "inputs", "deliveries", "importFaults",
+  "filings", "disclosures", "screenings", "credentials", "usage", "handovers", "summary"] as const;
+
+function checksumOfOrigin(value: unknown) {
+  const origin = obj(value, "report disclosure origin");
+  fields(origin, ["file", "delivery", "partner", "start", "end", "sha"], "report disclosure origin");
+  id(origin.file, "disclosure origin file");
+  id(origin.partner, "disclosure origin partner");
+  id(origin.delivery, "disclosure origin delivery");
+  integer(origin.start, "disclosure origin start");
+  integer(origin.end, "disclosure origin end");
+  return checksum(origin.sha, "disclosure origin digest");
+}
+
 function holdReport(value: unknown): Report {
   const report = obj(value, "sealed report");
-  fields(report, ["schema", "festival", "cutoff", "inputs", "deliveries", "importFaults",
-    "filings", "screenings", "usage", "handovers", "summary"], "sealed report");
+  fields(report, REPORT_FIELDS, "sealed report");
   if (report.schema !== "screening-desk/1") throw new Error("unsupported report schema");
   id(report.festival, "report festival");
   integer(report.cutoff, "report cutoff", 0, 1_000_000);
@@ -101,13 +105,32 @@ function holdReport(value: unknown): Report {
   checksum(inputs.programme, "programme digest");
   checksum(inputs.handovers, "handover inventory digest");
   if (!Array.isArray(inputs.files) || !inputs.files.length) throw new Error("missing source inventory");
-  for (const field of ["deliveries", "importFaults", "filings", "screenings", "usage", "handovers"] as const) {
+  for (const field of ["deliveries", "importFaults", "filings", "disclosures", "screenings",
+    "credentials", "usage", "handovers"] as const) {
     if (!Array.isArray(report[field])) throw new Error("invalid report collection " + field);
   }
   obj(report.summary, "desk summary");
   const key = (item: unknown) => id(obj(item, "report screening").id, "report request id");
   const ids = report.screenings as unknown[];
   if (new Set(ids.map(key)).size !== ids.length) throw new Error("duplicate report request");
+  const requests = new Set(ids.map(key));
+  const disclosures = report.disclosures as unknown[];
+  for (const item of disclosures) {
+    const row = obj(item, "report disclosure");
+    fields(row, ["reference", "holder", "target", "material", "targetVersion", "passage",
+      "received", "origin"], "report disclosure");
+    checksum(checksumOfOrigin(row.origin), "report disclosure origin");
+    if (!["grant", "hold"].includes(row.target as string)) throw new Error("invalid disclosure target");
+    id(row.material, "disclosure material");
+    id(row.holder, "disclosure holder");
+    if (typeof row.passage !== "string" || !row.passage) throw new Error("invalid disclosure passage");
+  }
+  for (const item of report.credentials as unknown[]) {
+    const card = obj(item, "report credential");
+    if (!requests.has(id(card.request, "credential request"))) {
+      throw new Error("credential has no matching screening");
+    }
+  }
   return report as unknown as Report;
 }
 

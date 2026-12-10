@@ -72,6 +72,10 @@ async function readEvidence(path: string, origins: Origin[], expected: Report["i
   }
 }
 
+/**
+ * Internal evidence: reproduce the exact original bytes behind a decision and confirm the file on
+ * disk still carries the issued digest, so a replaced original is detected rather than quoted.
+ */
 export async function evidence(reportPath: string, manifestPath: string, request: string) {
   const { sealed, decision } = await getDecision(reportPath, request);
   const catalog = manifest(await readJSON(manifestPath, 96 * 1024));

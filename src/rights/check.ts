@@ -28,6 +28,14 @@ export function words(value:unknown,name:string,max=280) {
   return value.normalize("NFC");
 }
 
+/** Text that is quoted verbatim when published: keep line breaks and quotes exactly as received. */
+export function passage(value:unknown,name:string,max=4000) {
+  if (typeof value!=="string" || !value.trim() || Buffer.byteLength(value)>max || value.includes("\0")) {
+    throw new Error("invalid "+name);
+  }
+  return value;
+}
+
 export function list<T>(value:unknown,name:string,min:number,max:number,read:(item:unknown)=>T) {
   if (!Array.isArray(value) || value.length<min || value.length>max) throw new Error("invalid "+name+" count");
   return value.map(read);

@@ -4,12 +4,14 @@ import { compute, issue, verify, type DeskInputs } from "./reports/archive.js";
 import { compare } from "./reports/changes.js";
 import { inspectIntake } from "./reports/intake.js";
 import { evidence } from "./reports/evidence.js";
+import { disclose } from "./reports/disclosure.js";
 
 const usage = [
   "desk preview --policy FILE --programme FILE --manifest FILE --cutoff MINUTE [--width BYTES]",
   "desk issue --policy FILE --programme FILE --manifest FILE --cutoff MINUTE --output FILE [--width BYTES]",
   "desk verify --policy FILE --programme FILE --manifest FILE --report FILE [--width BYTES]",
   "desk evidence --report FILE --manifest FILE --request ID",
+  "desk disclose --report FILE --request ID [--credential FILE]",
   "desk intake --report FILE --partner ID --delivery ID",
   "desk compare --before FILE --after FILE",
 ].join("\n");
@@ -20,6 +22,7 @@ const commands: Record<string, readonly string[]> = {
   issue: [...inputs, "cutoff", "output"],
   verify: [...inputs, "report"],
   evidence: ["report", "manifest", "request"],
+  disclose: ["report", "request", "credential"],
   compare: ["before", "after"],
   intake: ["report", "partner", "delivery"],
 };
@@ -63,6 +66,9 @@ async function main(args: string[]): Promise<unknown> {
   }
   if (command === "evidence") {
     return evidence(requireValue(values, "report"), requireValue(values, "manifest"), id(values.request, "request id"));
+  }
+  if (command === "disclose") {
+    return disclose(requireValue(values, "report"), id(values.request, "request id"), values.credential);
   }
   const input = deskInput(values);
   if (command === "verify") return verify(requireValue(values, "report"), input);

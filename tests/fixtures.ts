@@ -38,6 +38,12 @@ export function hold(key: string, version = 1, opts: { begin?: number; end?: num
 export const cancel = (key: string, version: number, target = "grant") =>
   ["CANCEL", key, String(version), target, "Written cancellation"];
 
+/** A holder opening one exact passage of a particular filed version for publication. */
+export const disclose = (key: string, version: number, opts: {
+  target?: string; material: string; targetVersion: number; passage: string;
+}) => ["DISCLOSE", key, String(version), opts.target ?? "grant", opts.material,
+  String(opts.targetVersion), opts.passage];
+
 export const delivery = (partner: string, id: string, received: number, rows: string[][], ending = "\r\n") =>
   pack({ partner, id, received }, rows, ending);
 
