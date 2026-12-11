@@ -25,6 +25,7 @@ export interface Decision {
   film: string;
   edition: string;
   track: string;
+  use: string;
   outcome: "allocated" | "refused" | "received_later";
   selected?: string;
   attempts: Attempt[];
@@ -69,7 +70,7 @@ export function allocate(policy: Policy, programme: Programme, registry: Registr
   const decisions: Decision[] = [];
   for (const request of programme.requests.slice().sort(requestOrder)) {
     const decision: Decision = { id: request.id, film: request.film, edition: request.edition,
-      track: request.track, outcome: "refused", attempts: [] };
+      track: request.track, use: request.use, outcome: "refused", attempts: [] };
     decisions.push(decision);
     if (request.received > cutoff) {
       decision.outcome = "received_later";

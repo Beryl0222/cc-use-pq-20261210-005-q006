@@ -1,7 +1,7 @@
 import type { Delivery, Origin, Source } from "../exchange/delivery.js";
 import { distinct,order } from "./check.js";
 import { findEdition,type Policy } from "./catalogue.js";
-import { filing,reference,scope,type Filing,type Grant,type Hold } from "./filings.js";
+import { filing,reference,scope,type Disclose,type Filing,type Grant,type Hold } from "./filings.js";
 
 interface Reported {
   file:string; partner:string|null; delivery:string|null; received:number|null;
@@ -64,7 +64,7 @@ function qualified(policy:Policy,deliveries:Delivery[]) {
     let value:Filing|null=null;
     try {
       value=filing(row,minute);
-      if (value.kind!=="cancel") {
+      if (value.kind!=="cancel"&&value.kind!=="disclose") {
         const material=findEdition(policy,value.film,value.edition);
         if (!material || !material.film.holders.includes(value.origin.partner)) {
           throw new Error("partner cannot file for this edition");
@@ -109,6 +109,9 @@ export function replay(policy:Policy,files:Source[],cutoff:number) {
   const {rows,decisions}=qualified(policy,received.valid);
   const races=contests(rows);
   const state=new Map<string,Position>();
+  const liveTargets=new Map<string,Grant|Hold>();
+  const disclosures:Disclose[]=[];
+  const targetRef=(partner:string,target:"grant"|"hold",key:string)=>[partner,target,key].join("/");
   for (const row of rows) {
     const ref=reference(row);
     const before=state.get(ref);
@@ -120,16 +123,30 @@ export function replay(policy:Policy,files:Source[],cutoff:number) {
     } else if (row.version!==(before?.last.version??0)+1) outcome="gap";
     else if (row.kind==="cancel" && !before?.live) outcome="missing_target";
     else if (row.kind!=="cancel" && before && before.originalScope!==scope(row)) outcome="changed_scope";
+    else if (row.kind==="disclose") {
+      const target=liveTargets.get(targetRef(row.origin.partner,row.target,row.targetKey));
+      if (!target) outcome="missing_target";
+      else if (target.version!==row.targetVersion) outcome="target_revision";
+      else {
+        outcome="disclosed";
+        state.set(ref,{last:row,live:null,originalScope:before?.originalScope??scope(row)});
+        disclosures.push(row);
+      }
+    }
     else {
       outcome=row.kind==="cancel"?"cancelled":before?"revised":"applied";
       state.set(ref,{last:row,live:row.kind==="cancel"?null:row,
         originalScope:before?.originalScope??scope(row as Grant|Hold)});
+      if (row.kind!=="cancel") liveTargets.set(ref,row as Grant|Hold);
+      else liveTargets.delete(ref);
     }
     decisions.push({...detail,outcome});
   }
   decisions.sort((a,b)=>a.received-b.received||order(a.origin.file,b.origin.file)||a.origin.start-b.origin.start);
   const current=[...state.values()].flatMap(row=>row.live?[row.live]:[]);
-  return {sources:received.all,loose:received.loose,decisions,
+  disclosures.sort((a,b)=>a.received-b.received||order(reference(a),reference(b))||
+    order(a.origin.file,b.origin.file)||a.origin.start-b.origin.start);
+  return {sources:received.all,loose:received.loose,decisions,disclosures,
     grants:current.filter((row):row is Grant=>row.kind==="grant"),
     holds:current.filter((row):row is Hold=>row.kind==="hold")};
 }

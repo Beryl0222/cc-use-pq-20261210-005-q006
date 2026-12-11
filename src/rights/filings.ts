@@ -36,7 +36,15 @@ export interface Cancel extends Revision {
   reason:string;
 }
 
-export type Filing=Grant|Hold|Cancel;
+export interface Disclose extends Revision,Interval {
+  kind:"disclose";
+  target:"grant"|"hold";
+  targetKey:string;
+  targetVersion:number;
+  text:string;
+}
+
+export type Filing=Grant|Hold|Cancel|Disclose;
 
 export function filing(item:Entry,received:number):Filing {
   const [kind,key,version,...cells]=item.cells;
@@ -57,13 +65,21 @@ export function filing(item:Entry,received:number):Filing {
     if (target!=="grant"&&target!=="hold") throw new Error("unrecognized cancellation target");
     return {...base,kind:"cancel",target,reason:words(reason,"reason")};
   }
+  if (kind==="DISCLOSE"&&cells.length===4) {
+    const [target,targetKey,targetVersion,text]=cells;
+    if (target!=="grant"&&target!=="hold") throw new Error("unrecognized disclosure target");
+    return {...base,kind:"disclose",target,targetKey:id(targetKey,"disclosure target"),
+      targetVersion:integer(targetVersion,"disclosure target version",1,99999),
+      begin:0,end:0,text:words(text,"disclosed text")};
+  }
   throw new Error("unrecognized filing shape");
 }
 
 export function reference(row:Filing) {
-  return [row.origin.partner,row.kind==="cancel"?row.target:row.kind,row.key].join("/");
+  return [row.origin.partner,row.kind==="cancel"||row.kind==="disclose"?row.target:row.kind,row.key].join("/");
 }
 
-export function scope(row:Grant|Hold) {
+export function scope(row:Grant|Hold|Disclose) {
+  if (row.kind==="disclose") return [row.target,row.targetKey,String(row.targetVersion)].join("/");
   return [row.film,row.edition,row.district,row.use].join("/");
 }

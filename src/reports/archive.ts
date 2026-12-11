@@ -47,6 +47,15 @@ export async function compute(input: DeskInputs, cutoff: number) {
   const programme = readProgramme(programmeInput, policy);
   const registry = replay(policy, files.sources, cutoff);
   const screening = allocate(policy, programme, registry, cutoff);
+  const disclosures = registry.disclosures.map(row => ({
+    holder: row.origin.partner,
+    target: row.target,
+    targetKey: row.targetKey,
+    targetVersion: row.targetVersion,
+    version: row.version,
+    received: row.received,
+    text: row.text,
+  }));
   return {
     schema: "screening-desk/1" as const,
     festival: policy.festival,
@@ -65,6 +74,7 @@ export async function compute(input: DeskInputs, cutoff: number) {
     handovers: files.sources.slice().sort((a, b) => order(a.label, b.label))
       .map(source => reconcile(source, files.handovers.get(source.label), cutoff)),
     filings: registry.decisions,
+    disclosures,
     screenings: screening.decisions,
     usage: screening.usage,
     summary: deskSummary(screening.decisions),
@@ -91,7 +101,7 @@ export async function issue(inputs: DeskInputs, cutoff: number, path: string) {
 function holdReport(value: unknown): Report {
   const report = obj(value, "sealed report");
   fields(report, ["schema", "festival", "cutoff", "inputs", "deliveries", "importFaults",
-    "filings", "screenings", "usage", "handovers", "summary"], "sealed report");
+    "filings", "disclosures", "screenings", "usage", "handovers", "summary"], "sealed report");
   if (report.schema !== "screening-desk/1") throw new Error("unsupported report schema");
   id(report.festival, "report festival");
   integer(report.cutoff, "report cutoff", 0, 1_000_000);
@@ -101,7 +111,7 @@ function holdReport(value: unknown): Report {
   checksum(inputs.programme, "programme digest");
   checksum(inputs.handovers, "handover inventory digest");
   if (!Array.isArray(inputs.files) || !inputs.files.length) throw new Error("missing source inventory");
-  for (const field of ["deliveries", "importFaults", "filings", "screenings", "usage", "handovers"] as const) {
+  for (const field of ["deliveries", "importFaults", "filings", "disclosures", "screenings", "usage", "handovers"] as const) {
     if (!Array.isArray(report[field])) throw new Error("invalid report collection " + field);
   }
   obj(report.summary, "desk summary");

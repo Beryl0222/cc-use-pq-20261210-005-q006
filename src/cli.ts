@@ -4,6 +4,7 @@ import { compute, issue, verify, type DeskInputs } from "./reports/archive.js";
 import { compare } from "./reports/changes.js";
 import { inspectIntake } from "./reports/intake.js";
 import { evidence } from "./reports/evidence.js";
+import { checkCredential, issueCredential } from "./reports/public.js";
 
 const usage = [
   "desk preview --policy FILE --programme FILE --manifest FILE --cutoff MINUTE [--width BYTES]",
@@ -12,6 +13,8 @@ const usage = [
   "desk evidence --report FILE --manifest FILE --request ID",
   "desk intake --report FILE --partner ID --delivery ID",
   "desk compare --before FILE --after FILE",
+  "desk credential --report FILE --request ID --output FILE",
+  "desk check --report FILE --credential FILE",
 ].join("\n");
 
 const inputs = ["policy", "programme", "manifest", "width"];
@@ -22,6 +25,8 @@ const commands: Record<string, readonly string[]> = {
   evidence: ["report", "manifest", "request"],
   compare: ["before", "after"],
   intake: ["report", "partner", "delivery"],
+  credential: ["report", "request", "output"],
+  check: ["report", "credential"],
 };
 
 function options(command: string, args: string[]) {
@@ -58,6 +63,14 @@ async function main(args: string[]): Promise<unknown> {
   const [command, ...rest] = args;
   const values = options(command, rest);
   if (command === "compare") return compare(requireValue(values, "before"), requireValue(values, "after"));
+  if (command === "check") {
+    return checkCredential(requireValue(values, "report"), requireValue(values, "credential"));
+  }
+  if (command === "credential") {
+    const saved = await issueCredential(requireValue(values, "report"),
+      id(values.request, "request id"), requireValue(values, "output"));
+    return { checksum: saved.checksum, request: saved.credential.request, holders: saved.credential.holders.length };
+  }
   if (command === "intake") {
     return inspectIntake(requireValue(values, "report"), id(values.partner, "partner"), id(values.delivery, "delivery"));
   }
